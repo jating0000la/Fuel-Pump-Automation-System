@@ -1,0 +1,182 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-ink-100 text-ink-900 font-sans antialiased;
+  }
+
+  * {
+    @apply border-ink-200;
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-white rounded-xl shadow-card border border-ink-200 p-4 sm:p-6;
+  }
+
+  .card-hover {
+    @apply transition-shadow hover:shadow-card-hover;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-all
+           px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-offset-1
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-primary {
+    @apply btn bg-brand-600 text-white hover:bg-brand-700 focus:ring-brand-400;
+  }
+
+  .btn-secondary {
+    @apply btn bg-ink-100 text-ink-700 hover:bg-ink-200 focus:ring-ink-300;
+  }
+
+  .btn-danger {
+    @apply btn bg-accent-red text-white hover:bg-red-700 focus:ring-red-400;
+  }
+
+  .btn-ghost {
+    @apply btn text-ink-600 hover:bg-ink-100 focus:ring-ink-300;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-ink-300 bg-white px-3.5 py-2.5 text-sm
+           text-ink-900 placeholder:text-ink-400
+           focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200
+           transition-colors;
+  }
+
+  .label {
+    @apply block text-sm font-medium text-ink-700 mb-1.5;
+  }
+
+  .table-base {
+    @apply w-full text-sm text-left;
+  }
+
+  .table-base thead th {
+    @apply px-3 sm:px-4 py-3 text-xs font-semibold uppercase tracking-wider text-brand-700
+           bg-brand-50 border-b border-brand-200;
+  }
+
+  .table-base tbody td {
+    @apply px-3 sm:px-4 py-3 text-ink-800 border-b border-ink-100;
+  }
+
+  .table-base tbody tr:hover {
+    @apply bg-brand-50;
+  }
+
+  .stat-card {
+    @apply bg-white rounded-xl shadow-card border border-ink-200 p-4 sm:p-5;
+  }
+
+  .badge {
+    @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
+
+  .badge-green {
+    @apply badge bg-green-100 text-green-700;
+  }
+
+  .badge-amber {
+    @apply badge bg-amber-100 text-amber-700;
+  }
+
+  .badge-red {
+    @apply badge bg-red-100 text-red-700;
+  }
+
+  .badge-blue {
+    @apply badge bg-brand-100 text-brand-700;
+  }
+
+  .tab-bar {
+    @apply flex gap-1 overflow-x-auto border-b border-ink-200;
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .tab-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab {
+    @apply whitespace-nowrap rounded-t-lg px-4 py-2.5 text-sm font-medium text-ink-500
+           transition-colors hover:text-brand-700 hover:bg-brand-50
+           border-b-2 border-transparent;
+  }
+
+  .tab-active {
+    @apply text-brand-700 bg-brand-50 border-brand-600;
+  }
+
+  .tab-badge {
+    @apply ml-1.5 inline-flex items-center rounded-full bg-brand-100 px-1.5 py-0.5
+           text-xs font-medium text-brand-700;
+  }
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-ink-300 rounded-full;
+}
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-brand-400;
+}
+
+/* Mobile table: make text smaller on small screens */
+@media (max-width: 640px) {
+  .table-base {
+    @apply text-xs;
+  }
+  .table-base thead th {
+    @apply px-2 py-2;
+  }
+  .table-base tbody td {
+    @apply px-2 py-2;
+  }
+}
+
+/* Touch-friendly entry controls and action bars. */
+.input, .btn, .tab { min-height: 44px; }
+button:focus-visible, a:focus-visible { outline: 2px solid #ea580c; outline-offset: 3px; }
+.form-actions { position: sticky; bottom: 0; z-index: 10; padding: 12px 0; background: white; border-top: 1px solid #e7e5e4; }
+@media (max-width: 640px) {
+  .input { font-size: 16px; }
+  .history-toolbar input[type="date"] { min-width: 0; width: 100%; }
+  .responsive-table, .responsive-table tbody { display: block; }
+  .responsive-table thead { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); }
+  .responsive-table tr { display: block; margin-bottom: 12px; border: 1px solid #e7e5e4; border-radius: 10px; padding: 8px; }
+  .responsive-table tbody td { display: flex; gap: 12px; justify-content: space-between; align-items: start; padding: 8px; overflow-wrap: anywhere; }
+  .responsive-table td::before { content: attr(data-label); font-weight: 600; flex: 0 0 34%; color: #78716c; }
+  .form-actions { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .form-actions .btn { flex: 1; }
+}
+
+.statement-print-copy { display: none; }
+@media print {
+  body { margin: 0; background: white; }
+  body > *:not(.statement-print-copy) { display: none !important; }
+  .statement-print-copy { display: block !important; }
+  .print-statement { position: static; width: 100%; margin: 0; padding: 0; background: white; color: black; }
+  .no-print, .print-statement button { display: none !important; }
+  .print-statement .overflow-x-auto { overflow: visible; }
+  .print-statement table { display: table; font-size: 9pt; }
+  .print-statement thead { display: table-header-group; position: static; width: auto; height: auto; clip: auto; }
+  .print-statement tbody { display: table-row-group; }
+  .print-statement tr { display: table-row; break-inside: avoid; border: 0; }
+  .print-statement td, .print-statement th { display: table-cell; padding: 5px; }
+  .print-statement td::before { display: none; }
+  @page { size: landscape; margin: 10mm; }
+}
