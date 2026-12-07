@@ -6,7 +6,9 @@ import ValidatedForm from '../components/ui/ValidatedForm';
 import SelectControl from '../components/ui/SelectControl';
 import Correction from '../components/ui/Correction';
 import EntryForm from '../components/ui/EntryForm';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { fetchNozzleBatchContext } from '../services/api';
 import {
   useIoclData,
   useAddFuelIn,
@@ -16,7 +18,6 @@ import {
   useCreateTankNozzle,
   useSetTankActive,
   useCurrentShift,
-  useMasterFuels,
   useVoidIoclEntry,
 } from '../hooks';
 import { useAuth } from '../context/AuthContext';
@@ -32,13 +33,22 @@ import type {
   NozzleReading,
   DipRecord,
 } from '@pump/shared';
+import { calculateDipLiters } from '../../../shared/utils/dip';
+import { filterTankMappings, tankMappingOptions } from '../../../shared/utils/tankMaster';
+
+function emptyTankForm() {
+  return {
+    tank: '', capacity: '', diameter: '', length: '', radius: '', fuel: '', opening_stock: '',
+    nozzles: [{ nozzle: '', machine_no: '' }],
+  };
+}
 
 export default function IOCL() {
   const [section,setSection]=usePageSection('overview');
   const { data, isLoading } = useIoclData();
   const { data: currentShift } = useCurrentShift();
-  const { data: tankMaster } = useTankMaster(true);
-  const { data: fuelNames = [] } = useMasterFuels();
+  const { data: tankMaster, isLoading: tanksLoading, error: tanksError } = useTankMaster(true);
+  const fuelListId = useId();
   const fuelInMut = useAddFuelIn();
   const nozzleMut = useRecordNozzleReading();
   const dipMut = useRecordDip();
@@ -59,15 +69,70 @@ export default function IOCL() {
   const [fuelInForm, setFuelInForm] = useDraftState('fuel-in', { shift_date: defaultShiftDate, tank: '', fuel: '', qty: '', purpose: 'Purchase', invoice_no: '', nozzle: '' }, {label:'Fuel in',page:'/iocl?tab=fuel-in',scope:'shift'});
   const [nozzleForm, setNozzleForm] = useDraftState('nozzle-single', { shift_date: defaultShiftDate, tank: '', fuel: '', nozzle: '', current_reading: '' }, {label:'Nozzle reading',page:'/iocl?tab=nozzle',scope:'shift'});
   const [dipForm, setDipForm] = useDraftState('dip-reading', { shift_date: defaultShiftDate, tank: '', fuel: '', dip: '' }, {label:'Dip reading',page:'/iocl?tab=dip',scope:'shift'});
-  const [tankForm, setTankForm] = useDraftState('tank-new', {
-    tank: '', capacity: '', diameter: '', length: '', radius: '', nozzle: '', fuel: '', machine_no: '', opening_stock: '',
-  }, {label:'Tank and nozzle',page:'/iocl?tab=tank-master',scope:'master'});
+  const [tankForm, setTankForm] = useDraftState('tank-new', emptyTankForm(), {label:'Tank and nozzle',page:'/iocl?tab=tank-master',scope:'master'});
 
-  const activeTanks = (tankMaster ?? []).filter(t => t.active);
-  const tankOptions = Array.from(new Set(activeTanks.map((t) => t.tank))).map((tank) => ({ value: tank, label: tank }));
-  const fuelOptions = fuelNames.map((f) => ({ value: f, label: f }));
+  const nozzleEntryDate = nozzleForm.shift_date || currentShift?.shiftDate || '';
+  const nozzleEntryShift = nozzleEntryDate === currentShift?.shiftDate ? currentShift?.shiftName ?? 'Day' : 'Day';
+  const nozzleContextQuery = useQuery({
+    queryKey: ['iocl', 'nozzle-context', nozzleEntryDate, nozzleEntryShift],
+    queryFn: () => fetchNozzleBatchContext(nozzleEntryDate, nozzleEntryShift),
+    enabled: Boolean(nozzleEntryDate && section === 'nozzle'),
+  });
+  const selectedNozzleContext = nozzleContextQuery.data?.rows.find((row) => row.nozzle === nozzleForm.nozzle);
+  const currentNozzleReading = Number(nozzleForm.current_reading);
+  const nozzlePreviewValid = Boolean(selectedNozzleContext && nozzleForm.current_reading !== ''
+    && Number.isFinite(currentNozzleReading) && currentNozzleReading >= selectedNozzleContext.previous);
+  const nozzleSaleLiters = nozzlePreviewValid && selectedNozzleContext
+    ? currentNozzleReading - selectedNozzleContext.previous
+    : null;
+  const nozzleSaleAmount = nozzleSaleLiters !== null && selectedNozzleContext && selectedNozzleContext.rate !== null
+    ? nozzleSaleLiters * selectedNozzleContext.rate
+    : null;
+
+  const activeTanks = filterTankMappings(tankMaster ?? []);
+  const mappingOptions = tankMappingOptions(activeTanks);
+  const tankOptions = mappingOptions.tanks.map(tank => ({ value: tank, label: tank }));
+  const existingMasterTank = activeTanks.find(row => row.tank === tankForm.tank);
+  const mappedFuelOptions = (tank: string) => tankMappingOptions(activeTanks, { tank }).fuels
+    .map(fuel => <option key={fuel} value={fuel}>{fuel}</option>);
+
+  // Restored drafts and open forms must follow the current master after archive/restore.
+  useEffect(() => {
+    if (!tankMaster) return;
+    setFuelInForm(current => {
+      const tank = activeTanks.find(row => row.tank === current.tank);
+      const fuel = tank?.fuel ?? '';
+      const nozzle = activeTanks.some(row => row.tank === current.tank && row.nozzle === current.nozzle) ? current.nozzle : '';
+      const name = tank?.tank ?? '';
+      return current.tank === name && current.fuel === fuel && current.nozzle === nozzle
+        ? current : { ...current, tank: name, fuel, nozzle };
+    });
+    setNozzleForm(current => {
+      const tank = activeTanks.find(row => row.tank === current.tank);
+      const fuel = tank?.fuel ?? '';
+      const nozzle = activeTanks.some(row => row.tank === current.tank && row.nozzle === current.nozzle) ? current.nozzle : '';
+      const name = tank?.tank ?? '';
+      return current.tank === name && current.fuel === fuel && current.nozzle === nozzle
+        ? current : { ...current, tank: name, fuel, nozzle, current_reading: nozzle === current.nozzle ? current.current_reading : '' };
+    });
+    setDipForm(current => {
+      const tank = activeTanks.find(row => row.tank === current.tank);
+      return current.tank === (tank?.tank ?? '') && current.fuel === (tank?.fuel ?? '')
+        ? current : { ...current, tank: tank?.tank ?? '', fuel: tank?.fuel ?? '' };
+    });
+  }, [tankMaster, fuelInForm.tank, fuelInForm.fuel, fuelInForm.nozzle,
+    nozzleForm.tank, nozzleForm.fuel, nozzleForm.nozzle, dipForm.tank, dipForm.fuel]);
+  const selectedDipTank = activeTanks.find((tank) => tank.tank === dipForm.tank);
+  const dipDepthCm = Number(dipForm.dip);
+  const maxDipCm = selectedDipTank ? 2 * selectedDipTank.radius : 0;
+  const dipPreviewValid = Boolean(selectedDipTank && dipForm.dip !== ''
+    && selectedDipTank.radius > 0 && selectedDipTank.length > 0
+    && Number.isFinite(dipDepthCm) && dipDepthCm > 0 && dipDepthCm <= maxDipCm);
+  const dipLitersPreview = dipPreviewValid && selectedDipTank
+    ? calculateDipLiters(selectedDipTank.radius, selectedDipTank.length, dipDepthCm)
+    : null;
   const nozzleOptions = (tank: string) =>
-    activeTanks.filter((t) => t.tank === tank).map((t) => ({ value: t.nozzle, label: `${t.nozzle} · Machine ${t.machine_no ?? '—'} · ${t.fuel}` }));
+    filterTankMappings(activeTanks, { tank }).map((t) => ({ value: t.nozzle, label: `${t.nozzle} · Machine ${t.machine_no ?? '—'} · ${t.fuel}` }));
 
   // Group tanks by tank name for overview
   const tankGroups = (tankMaster ?? []).reduce<Record<string, MasterTank[]>>((acc, t) => {
@@ -99,6 +164,11 @@ export default function IOCL() {
   }
 
   function submitFuelIn() {
+    if (!activeTanks.some(row => row.tank === fuelInForm.tank && row.fuel === fuelInForm.fuel
+      && (!fuelInForm.nozzle || row.nozzle === fuelInForm.nozzle))) {
+      notify('Select a current tank and its mapped nozzle from Tank Master', 'error');
+      return;
+    }
     if (!fuelInForm.tank || !fuelInForm.fuel || !fuelInForm.qty) {
       notify('Shift date, tank, fuel and quantity are required', 'error');
       return;
@@ -120,13 +190,25 @@ export default function IOCL() {
   }
 
   function submitNozzle() {
+    if (!activeTanks.some(row => row.tank === nozzleForm.tank && row.fuel === nozzleForm.fuel && row.nozzle === nozzleForm.nozzle)) {
+      notify('Select a current tank and nozzle from Tank Master', 'error');
+      return;
+    }
     if (!nozzleForm.tank || !nozzleForm.nozzle || !nozzleForm.current_reading) {
       notify('Shift date, tank, nozzle and current reading are required', 'error');
       return;
     }
+    if (!selectedNozzleContext) {
+      notify('Unable to load previous reading and fuel rate. Refresh and try again.', 'error');
+      return;
+    }
+    if (currentNozzleReading < selectedNozzleContext.previous) {
+      notify(`Current reading cannot be below ${selectedNozzleContext.previous.toFixed(2)}`, 'error');
+      return;
+    }
     nozzleMut.mutate({
       shift_date: nozzleForm.shift_date || currentShift?.shiftDate || '',
-      shift_name: nozzleForm.shift_date === currentShift?.shiftDate ? currentShift.shiftName : 'Day',
+      shift_name: nozzleEntryShift,
       tank: nozzleForm.tank,
       fuel: nozzleForm.fuel,
       nozzle: nozzleForm.nozzle,
@@ -142,12 +224,19 @@ export default function IOCL() {
       notify('Shift date, tank, fuel and dip value are required', 'error');
       return;
     }
+    if (!dipPreviewValid) {
+      notify(selectedDipTank
+        ? `Enter a dip greater than zero and no more than ${maxDipCm} cm`
+        : 'Select a tank with valid dimensions',
+      'error');
+      return;
+    }
     dipMut.mutate({
       shift_date: dipForm.shift_date || currentShift?.shiftDate || '',
       shift_name: dipForm.shift_date === currentShift?.shiftDate ? currentShift.shiftName : 'Day',
       tank: dipForm.tank,
       fuel: dipForm.fuel,
-      dip: parseFloat(dipForm.dip),
+      dip: dipDepthCm * 10,
     }, {
       onSuccess: () => { notify('Dip recorded', 'success'); setDipForm({ shift_date: currentShift?.shiftDate ?? '', tank: '', fuel: '', dip: '' }); },
       onError: (err) => notify((err as Error).message, 'error'),
@@ -155,24 +244,36 @@ export default function IOCL() {
   }
 
   function submitTankNozzle() {
-    if (!tankForm.tank || !tankForm.nozzle || !tankForm.fuel) {
-      notify('Tank, nozzle and fuel are required', 'error');
+    if (!tankForm.tank || !tankForm.fuel || !tankForm.nozzles.length
+      || tankForm.nozzles.some((row) => !row.nozzle.trim() || !row.machine_no.trim())) {
+      notify('Tank, fuel, and a nozzle and machine number for every row are required', 'error');
       return;
     }
     tankCreateMut.mutate({
       tank: tankForm.tank,
-      capacity: parseFloat(tankForm.capacity) || 0,
-      diameter: parseFloat(tankForm.diameter) || 0,
-      length: parseFloat(tankForm.length) || 0,
-      radius: parseFloat(tankForm.radius) || 0,
-      nozzle: tankForm.nozzle,
+      capacity: Number(tankForm.capacity),
+      diameter: Number(tankForm.diameter),
+      length: Number(tankForm.length),
+      radius: Number(tankForm.radius),
       fuel: tankForm.fuel,
-      machine_no: tankForm.machine_no || '',
-      opening_stock: parseFloat(tankForm.opening_stock) || 0,
+      opening_stock: Number(tankForm.opening_stock),
+      nozzles: tankForm.nozzles.map((row) => ({
+        nozzle: row.nozzle.trim(),
+        machine_no: row.machine_no.trim(),
+      })),
     }, {
-      onSuccess: () => { notify('Tank/nozzle added', 'success'); setTankForm({ tank: '', capacity: '', diameter: '', length: '', radius: '', nozzle: '', fuel: '', machine_no: '', opening_stock: '' }); },
+      onSuccess: () => { notify('Tank and nozzles added', 'success'); setTankForm(emptyTankForm()); },
       onError: (err) => notify((err as Error).message, 'error'),
     });
+  }
+
+  function selectMasterTank(name: string) {
+    const existing = activeTanks.find(row => row.tank === name);
+    setTankForm(current => existing ? {
+      ...current, tank: existing.tank, fuel: existing.fuel, capacity: String(existing.capacity),
+      diameter: String(existing.diameter), length: String(existing.length), radius: String(existing.radius),
+      opening_stock: String(existing.opening_stock),
+    } : { ...current, tank: name });
   }
 
   function confirmTankStatus() {
@@ -218,11 +319,11 @@ export default function IOCL() {
           <div>
             <SelectControl label="Fuel" required disabled className="input bg-brand-50" value={fuelInForm.fuel} onChange={(e) => setFuelInForm({ ...fuelInForm, fuel: e.target.value })}>
               <option value="">Select fuel...</option>
-              {fuelOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {fuelInForm.tank && mappedFuelOptions(fuelInForm.tank)}
             </SelectControl>
           </div>
           <Input label="Quantity (L) *" type="number" min="0.01" step="0.01" value={fuelInForm.qty} onChange={(e) => setFuelInForm({ ...fuelInForm, qty: e.target.value })} />
-          <div><SelectControl label="Purpose *" required className="input" value={fuelInForm.purpose} onChange={e => setFuelInForm({...fuelInForm,purpose:e.target.value})}><option value="Purchase">Purchase</option><option value="Testing">Testing</option></SelectControl></div>
+          <div><SelectControl label="Purpose *" required className="input" value={fuelInForm.purpose} onChange={e => setFuelInForm({...fuelInForm,purpose:e.target.value,nozzle:''})}><option value="Purchase">Purchase</option><option value="Testing">Testing</option></SelectControl></div>
           {fuelInForm.purpose === 'Purchase' && <Input label="Invoice No." value={fuelInForm.invoice_no} onChange={(e) => setFuelInForm({ ...fuelInForm, invoice_no: e.target.value })} />}
           {fuelInForm.tank && (
             <div>
@@ -246,7 +347,7 @@ export default function IOCL() {
             <SelectControl label="Tank" required className="input" value={nozzleForm.tank} onChange={(e) => {
               const tankNozzles = nozzleOptions(e.target.value);
               const firstNozzle = tankNozzles[0];
-              setNozzleForm({ ...nozzleForm, tank: e.target.value, nozzle: '', fuel: firstNozzle ? (tankMaster ?? []).find((t) => t.tank === e.target.value)?.fuel ?? '' : '' });
+              setNozzleForm({ ...nozzleForm, tank: e.target.value, nozzle: '', fuel: firstNozzle ? activeTanks.find((t) => t.tank === e.target.value)?.fuel ?? '' : '', current_reading: '' });
             }}>
               <option value="">Select tank...</option>
               {tankOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -258,8 +359,8 @@ export default function IOCL() {
               value={nozzleForm.nozzle}
               disabled={!nozzleForm.tank}
               onChange={(e) => {
-                const row = (tankMaster ?? []).find((t) => t.tank === nozzleForm.tank && t.nozzle === e.target.value);
-                setNozzleForm({ ...nozzleForm, nozzle: e.target.value, fuel: row?.fuel ?? nozzleForm.fuel });
+                const row = activeTanks.find((t) => t.tank === nozzleForm.tank && t.nozzle === e.target.value);
+                setNozzleForm({ ...nozzleForm, nozzle: e.target.value, fuel: row?.fuel ?? nozzleForm.fuel, current_reading: '' });
               }}
             >
               <option value="">{nozzleForm.tank ? 'Select nozzle...' : 'Select a tank first...'}</option>
@@ -269,19 +370,28 @@ export default function IOCL() {
           <div>
             <SelectControl label="Fuel" required disabled className="input bg-brand-50" value={nozzleForm.fuel} onChange={(e) => setNozzleForm({ ...nozzleForm, fuel: e.target.value })}>
               <option value="">Select fuel...</option>
-              {fuelOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {nozzleForm.tank && mappedFuelOptions(nozzleForm.tank)}
             </SelectControl>
           </div>
           <Input label="Current Reading *" type="number" min="0.01" step="0.01" value={nozzleForm.current_reading} onChange={(e) => setNozzleForm({ ...nozzleForm, current_reading: e.target.value })} />
-          {nozzleForm.nozzle && (() => {
-            const prev = data?.nozzleReadings.find((r) => r.nozzle === nozzleForm.nozzle);
-            const prevReading = prev?.current_reading;
-            return prevReading !== undefined ? (
-              <p className="text-sm text-ink-500">Previous reading: <span className="font-semibold">{prevReading.toFixed(2)}</span></p>
-            ) : null;
-          })()}
+          {nozzleForm.nozzle && (
+            <div className="text-sm text-ink-600">
+              {nozzleContextQuery.isFetching && !nozzleContextQuery.data
+                ? <p>Loading previous reading and fuel rate…</p>
+                : selectedNozzleContext
+                  ? <>
+                    <p>Previous reading: <span className="font-semibold">{selectedNozzleContext.previous.toFixed(2)}</span></p>
+                    {nozzleForm.current_reading !== '' && (nozzlePreviewValid
+                      ? <p className="mt-1 font-semibold text-brand-700">
+                        Sale: {nozzleSaleLiters?.toFixed(2)} L · Amount: {nozzleSaleAmount === null ? 'Rate not set' : `₹${nozzleSaleAmount.toFixed(2)}`}
+                      </p>
+                      : <p className="mt-1 text-red-700">Current reading must be at least {selectedNozzleContext.previous.toFixed(2)}.</p>)}
+                  </>
+                  : <p className="text-amber-800">No active reading context for this nozzle and shift.</p>}
+            </div>
+          )}
           <div className="form-actions flex justify-end gap-3 pt-2 md:col-span-2">
-            <Button type="submit" loading={nozzleMut.isPending}>Record</Button>
+            <Button type="submit" loading={nozzleMut.isPending} disabled={!selectedNozzleContext || nozzleContextQuery.isFetching || !nozzlePreviewValid}>Record</Button>
           </div>
         </div>
       </EntryForm>);
@@ -290,7 +400,7 @@ export default function IOCL() {
           {shiftDateInput('Shift Date *', dipForm.shift_date, (shift_date) => setDipForm({ ...dipForm, shift_date }))}
           <div>
             <SelectControl label="Tank" required className="input" value={dipForm.tank} onChange={(e) => {
-              const row = (tankMaster ?? []).find((t) => t.tank === e.target.value);
+              const row = activeTanks.find((t) => t.tank === e.target.value);
               setDipForm({ ...dipForm, tank: e.target.value, fuel: row?.fuel ?? '' });
             }}>
               <option value="">Select tank...</option>
@@ -300,10 +410,17 @@ export default function IOCL() {
           <div>
             <SelectControl label="Fuel" required disabled className="input bg-brand-50" value={dipForm.fuel} onChange={(e) => setDipForm({ ...dipForm, fuel: e.target.value })}>
               <option value="">Select fuel...</option>
-              {fuelOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {dipForm.tank && mappedFuelOptions(dipForm.tank)}
             </SelectControl>
           </div>
-          <Input label="Dip Value (mm) *" type="number" min="0.01" step="0.01" value={dipForm.dip} onChange={(e) => setDipForm({ ...dipForm, dip: e.target.value })} />
+          <Input label="Dip Value (cm) *" type="number" min="0.01" step="0.01" value={dipForm.dip} onChange={(e) => setDipForm({ ...dipForm, dip: e.target.value })} />
+          <p className={`text-sm ${dipForm.dip && !dipPreviewValid ? 'text-red-700' : 'text-brand-700'}`}>
+            {dipPreviewValid
+              ? `Estimated stock: ${dipLitersPreview?.toLocaleString('en-IN', { maximumFractionDigits: 2 })} L`
+              : dipForm.dip && selectedDipTank
+                ? `Enter a dip from 0 to ${maxDipCm} cm.`
+                : 'Enter the liquid depth from the tank bottom to preview liters.'}
+          </p>
           <p className="text-xs text-ink-500">Liters will be calculated automatically based on Tank Master dimensions.</p>
           <div className="form-actions flex justify-end gap-3 pt-2 md:col-span-2">
             <Button type="submit" loading={dipMut.isPending}>Record</Button>
@@ -312,36 +429,70 @@ export default function IOCL() {
       </EntryForm>);
   const tankmasterFormView = (      <EntryForm title="Add Tank / Nozzle" size="lg" onSubmit={submitTankNozzle} error={tankCreateMut.error}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="grid grid-cols-2 gap-4 md:col-span-2">
-            <Input label="Tank Name *" value={tankForm.tank} onChange={(e) => setTankForm({ ...tankForm, tank: e.target.value })} />
-            <Input label="Nozzle *" value={tankForm.nozzle} onChange={(e) => setTankForm({ ...tankForm, nozzle: e.target.value })} />
+          <div className="md:col-span-2">
+            <SelectControl label="Tank setup" value={existingMasterTank?.tank ?? ''} disabled={tanksLoading}
+              onChange={event => event.target.value ? selectMasterTank(event.target.value) : setTankForm(emptyTankForm())}>
+              <option value="">Create a new tank</option>
+              {tankOptions.map(option => <option key={option.value} value={option.value}>Add nozzles to {option.label}</option>)}
+            </SelectControl>
           </div>
-          <div className="grid grid-cols-2 gap-4 md:col-span-2">
-            <div>
-              <SelectControl label="Fuel" required className="input" value={tankForm.fuel} onChange={(e) => setTankForm({ ...tankForm, fuel: e.target.value })}>
-                <option value="">Select fuel...</option>
-                {fuelOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </SelectControl>
+      <div>
+            <Input label="Tank Name *" maxLength={100} disabled={Boolean(existingMasterTank)} value={tankForm.tank} onChange={(e) => selectMasterTank(e.target.value)} />
+          </div>
+      <div>
+        <Input label="Fuel *" list={fuelListId} maxLength={50} disabled={Boolean(existingMasterTank)}
+          hint="Choose an existing fuel or type a new fuel name. It becomes available after saving this tank."
+          value={tankForm.fuel} onChange={event => setTankForm({ ...tankForm, fuel: event.target.value })} />
+        <datalist id={fuelListId}>{mappingOptions.fuels.map(fuel => <option key={fuel} value={fuel} />)}</datalist>
+      </div>
+      <div className="md:col-span-2 space-y-4">
+        <p className="text-sm font-semibold">Nozzles and machines</p>
+        {tankForm.nozzles.map((row, index) => (
+          <div key={index} className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+            <Input label={`Nozzle ${index + 1} *`} value={row.nozzle} onChange={(e) => setTankForm((current) => ({
+              ...current,
+              nozzles: current.nozzles.map((item, itemIndex) => itemIndex === index ? { ...item, nozzle: e.target.value } : item),
+            }))} />
+            <div className="flex items-end gap-3">
+              <div className="flex-1">
+                <Input label={`Machine No. ${index + 1} *`} value={row.machine_no} onChange={(e) => setTankForm((current) => ({
+                  ...current,
+                  nozzles: current.nozzles.map((item, itemIndex) => itemIndex === index ? { ...item, machine_no: e.target.value } : item),
+                }))} />
+              </div>
+              {tankForm.nozzles.length > 1 && (
+                <Button variant="danger" onClick={() => setTankForm((current) => ({
+                  ...current,
+                  nozzles: current.nozzles.filter((_, itemIndex) => itemIndex !== index),
+                }))}>Remove</Button>
+              )}
             </div>
-            <Input label="Machine No." value={tankForm.machine_no} onChange={(e) => setTankForm({ ...tankForm, machine_no: e.target.value })} />
+          </div>
+        ))}
+        <Button variant="secondary" onClick={() => setTankForm((current) => ({
+          ...current,
+          nozzles: [...current.nozzles, { nozzle: '', machine_no: '' }],
+        }))}>Add another nozzle / machine</Button>
           </div>
           <div className="grid grid-cols-2 gap-4 md:col-span-2">
-            <Input label="Capacity (L)" type="number" min="0.01" step="0.01" value={tankForm.capacity} onChange={(e) => setTankForm({ ...tankForm, capacity: e.target.value })} />
-            <Input label="Opening Stock (L)" type="number" min="0.01" step="0.01" value={tankForm.opening_stock} onChange={(e) => setTankForm({ ...tankForm, opening_stock: e.target.value })} />
+            <Input label="Capacity (L) *" type="number" min="1" step="1" disabled={Boolean(existingMasterTank)} value={tankForm.capacity} onChange={(e) => setTankForm({ ...tankForm, capacity: e.target.value })} />
+            <Input label="Opening Stock (L)" type="number" min="0" max={tankForm.capacity || undefined} step="1" disabled={Boolean(existingMasterTank)} value={tankForm.opening_stock} onChange={(e) => setTankForm({ ...tankForm, opening_stock: e.target.value })} />
           </div>
           <div className="grid grid-cols-3 gap-4 md:col-span-2">
-            <Input label="Diameter (cm)" type="number" min="0.01" step="0.01" value={tankForm.diameter} onChange={(e) => setTankForm({ ...tankForm, diameter: e.target.value })} />
-            <Input label="Length (cm)" type="number" min="0.01" step="0.01" value={tankForm.length} onChange={(e) => setTankForm({ ...tankForm, length: e.target.value })} />
-            <Input label="Radius (cm)" type="number" min="0.01" step="0.01" value={tankForm.radius} onChange={(e) => setTankForm({ ...tankForm, radius: e.target.value })} />
+            <Input label="Diameter (cm)" type="number" min="0" step="0.02" disabled={Boolean(existingMasterTank)} value={tankForm.diameter} onChange={(e) => setTankForm({ ...tankForm, diameter: e.target.value, radius: e.target.value ? String(Number(e.target.value) / 2) : '' })} />
+            <Input label="Length (cm)" type="number" min="0" step="0.01" disabled={Boolean(existingMasterTank)} value={tankForm.length} onChange={(e) => setTankForm({ ...tankForm, length: e.target.value })} />
+            <Input label="Radius (cm)" type="number" readOnly hint="Half the diameter" value={tankForm.radius} />
           </div>
           <div className="form-actions flex justify-end gap-3 pt-2 md:col-span-2">
-            <Button type="submit" loading={tankCreateMut.isPending}>Add</Button>
+            <Button type="submit" loading={tankCreateMut.isPending} disabled={tanksLoading || Boolean(tanksError)}>{existingMasterTank ? 'Add nozzles' : 'Create tank'}</Button>
           </div>
         </div>
       </EntryForm>);
 
   return (
     <div className="space-y-6">
+      {tanksError && <p role="alert" className="text-red-700">Unable to load Tank Master: {(tanksError as Error).message}</p>}
+      {!tanksLoading && !tanksError && !activeTanks.length && <p role="status" className="text-amber-800">Create or restore a tank in Tank Master to make fuel, tank, machine and nozzle selections available.</p>}
       <Tabs activeTab={section} onTabChange={setSection} tabs={tabs} defaultTab="overview">
         {(active) => (
           <>
@@ -472,10 +623,10 @@ export default function IOCL() {
                     { key: 'shift_name', header: 'Shift', render: (r: DipRecord) => r.shift_name ?? '—' },
                     { key: 'tank', header: 'Tank' },
                     { key: 'fuel', header: 'Fuel' },
-                    { key: 'dip', header: 'Dip (mm)', render: (r: DipRecord) => Number(r.dip).toFixed(2) },
+                    { key: 'dip', header: 'Dip (cm)', render: (r: DipRecord) => (Number(r.dip) / 10).toFixed(2) },
                     { key: 'liters', header: 'Liters', render: (r: DipRecord) => Number(r.liters).toFixed(2) },
                     { key: 'actions', header: '', render: (r: DipRecord) => (
-                      <div className="flex gap-2"><Correction path={`/iocl/dip/${r.id}`} values={{dip:r.dip}} fields={[{key:'dip',label:'Dip Value (mm)',type:'number'}]} /><Button variant="danger" onClick={() => setPendingVoid({kind:'dip',id:r.id,label:`${r.tank} dip ${r.dip} mm`})}>Remove</Button></div>
+                      <div className="flex gap-2"><Correction path={`/iocl/dip/${r.id}`} values={{dip:Number(r.dip)/10}} fields={[{key:'dip',label:'Dip Value (cm)',type:'number'}]} /><Button variant="danger" onClick={() => setPendingVoid({kind:'dip',id:r.id,label:`${r.tank} dip ${(Number(r.dip)/10).toFixed(2)} cm`})}>Remove</Button></div>
                     ) },
                   ]}
                   data={viewAll ? data?.dipRecords ?? [] : (data?.dipRecords ?? []).slice(0,10)}

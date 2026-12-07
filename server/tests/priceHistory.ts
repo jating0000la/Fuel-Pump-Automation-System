@@ -4,17 +4,15 @@ import { pool } from '../src/config';
 import { runMigrations } from '../src/database/migrate';
 import { getRateForFuelOnDate } from '../src/models/fuelRateModel';
 import { pricingCutoff } from '../src/services/fuelPricing';
+import { addTankNozzle } from '../src/services/tankMasterService';
 
 type Request = (path: string, body?: unknown, method?: string, status?: number) => Promise<any>;
 
 /** Runs inside workflows.ts's disposable schema, never the application's tables. */
 export async function verifyPriceHistory(request: Request, shift: CurrentShiftContext): Promise<void> {
   const fuel = 'PRICE-TEST';
-  await pool.query(`INSERT INTO master_tanks(tank,capacity,diameter,length,radius,nozzle,fuel,machine_no,opening_stock,active)
-    VALUES ('Price Tank',10000,200,300,100,'P1',$1,'10',1000,TRUE),
-           ('Price Tank',10000,200,300,100,'P2',$1,'10',1000,TRUE),
-           ('Price Tank',10000,200,300,100,'P3',$1,'10',1000,TRUE),
-           ('Price Tank',10000,200,300,100,'P4',$1,'10',1000,TRUE)`, [fuel]);
+  await addTankNozzle({tank:'Price Tank',capacity:10000,diameter:200,length:300,radius:100,fuel,opening_stock:1000,
+    nozzles:['P1','P2','P3','P4'].map(nozzle=>({nozzle,machine_no:'10'}))});
   const baselineRate=(await pool.query(`INSERT INTO fuel_rates(date,fuel_name,rate,effective_at,created_at)
     VALUES('2020-01-01',$1,100,'2020-01-01T06:00:00+05:30','2020-01-01T06:00:00+05:30'::timestamptz AT TIME ZONE current_setting('TimeZone')) RETURNING id`, [fuel])).rows[0];
   // A months/years-old last entry carries forward without daily rate entry.

@@ -11,6 +11,7 @@ import Input from './Input';
 import Button from './Button';
 import SelectControl from './SelectControl';
 import ValidatedForm from './ValidatedForm';
+import { filterTankMappings, tankMappingOptions, type TankSelection } from '../../../../shared/utils/tankMaster';
 interface BatchDraft {requestId:string;date:string;shift:ShiftName;readings:Record<string,{current:string;previous:number}>;}
 export default function NozzleBatch() {
   const {data:current}=useCurrentShift();const [draft,setDraft]=useDraftState<BatchDraft>('nozzle-batch',{requestId:'',date:'',shift:'Day',readings:{}},{label:'Batch nozzle readings',page:'/iocl?tab=batch'});
@@ -19,6 +20,13 @@ export default function NozzleBatch() {
   const {data,error,isFetching,refetch}=useQuery({queryKey:['iocl','batch-context',date,shift],queryFn:()=>fetchNozzleBatchContext(date,shift),enabled:!!date,refetchOnWindowFocus:false});
   const [params]=useSearchParams();
   const [filter,setFilter]=useState(params.get('find')??'');const [hideRecorded,setHideRecorded]=useState(true);const {notify}=useToast();const qc=useQueryClient();
+  const [selection, setSelection] = useState<TankSelection>({});
+  const mappings = (data?.rows ?? []).map(row => ({ ...row, machine_no: row.machine }));
+  const fuelOptions = tankMappingOptions(mappings).fuels;
+  const tankOptions = tankMappingOptions(mappings, { fuel: selection.fuel }).tanks;
+  const machineOptions = tankMappingOptions(mappings, { fuel: selection.fuel, tank: selection.tank }).machines;
+  const nozzleOptions = tankMappingOptions(mappings, { fuel: selection.fuel, tank: selection.tank, machine_no: selection.machine_no }).nozzles;
+  const visibleMappings = filterTankMappings(mappings, selection);
   const entries=Object.entries(draft.readings).filter(([,entry])=>entry.current!=='');
   const totals=entries.reduce((result,[nozzle,entry])=>{const row=data?.rows.find(row=>row.nozzle===nozzle);const litres=Number(entry.current)-entry.previous;return {litres:result.litres+Math.max(0,litres),amount:result.amount+Math.max(0,litres)*(row?.rate??0),unpriced:result.unpriced+(!row?.rate?1:0)};},{litres:0,amount:0,unpriced:0});
   const invalid=entries.filter(([,entry])=>!Number.isFinite(Number(entry.current))||Number(entry.current)<entry.previous);
@@ -40,8 +48,16 @@ export default function NozzleBatch() {
     {!!invalid.length&&<p role="alert" className="text-red-700 mb-4">Current readings must not be below their previous values: {invalid.map(([nozzle])=>nozzle).join(', ')}.</p>}
     {stale&&<p role="alert" className="bg-amber-50 text-amber-800 p-3 rounded-lg mb-4">Some previous readings have changed. Refresh previous readings and review the calculated quantities before saving.</p>}
     <div className="flex flex-wrap gap-4 items-end mb-4"><Input label="Find machine, nozzle or fuel" type="search" value={filter} onChange={event=>setFilter(event.target.value)}/><label className="flex items-center gap-2 pb-3 text-sm"><input type="checkbox" checked={hideRecorded} onChange={event=>setHideRecorded(event.target.checked)}/>Show nozzles awaiting a reading</label></div>
+    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+      <SelectControl label="Fuel" value={selection.fuel ?? ''} onChange={event => setSelection({ fuel: event.target.value })}><option value="">All fuels</option>{fuelOptions.map(value => <option key={value} value={value}>{value}</option>)}</SelectControl>
+      <SelectControl label="Tank" value={selection.tank ?? ''} onChange={event => setSelection({ fuel: selection.fuel, tank: event.target.value })}><option value="">All tanks</option>{tankOptions.map(value => <option key={value} value={value}>{value}</option>)}</SelectControl>
+      <SelectControl label="Machine" value={selection.machine_no ?? ''} onChange={event => setSelection({ fuel: selection.fuel, tank: selection.tank, machine_no: event.target.value })}><option value="">All machines</option>{machineOptions.map(value => <option key={value} value={value}>Machine {value}</option>)}</SelectControl>
+      <SelectControl label="Nozzle" value={selection.nozzle ?? ''} onChange={event => setSelection({ ...selection, nozzle: event.target.value })}><option value="">All nozzles</option>{nozzleOptions.map(value => <option key={value} value={value}>{value}</option>)}</SelectControl>
+    </div>
+    {Object.values(selection).some(Boolean) && <Button variant="ghost" className="mb-4" onClick={() => setSelection({})}>Clear mapping filters</Button>}
+    {!visibleMappings.length && data && <p role="status" className="mb-4 text-ink-500">No active nozzles match these filters.</p>}
     <ValidatedForm error={mutation.error} onSubmit={()=>{if(!entries.length){notify('Enter at least one meter reading','error');return;}if(invalid.length){notify('Correct the highlighted meter values before saving','error');return;}mutation.mutate();}}>
-      {isFetching&&!data?<p role="status">Loading nozzles…</p>:<div className="overflow-x-auto"><table className="table-base responsive-table"><thead><tr>{['Machine / Nozzle','Fuel / Tank','Previous','Current reading','Sold','Rate','Amount'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{(data?.rows??[]).filter(row=>(!hideRecorded||!row.recorded||(draft.readings[row.nozzle]?.current??'')!=='')&&(!filter||`${row.machine} ${row.nozzle} ${row.fuel} ${row.tank}`.toLowerCase().includes(filter.toLowerCase()))).map(row=>{
+      {isFetching&&!data?<p role="status">Loading nozzles…</p>:<div className="overflow-x-auto"><table className="table-base responsive-table"><thead><tr>{['Machine / Nozzle','Fuel / Tank','Previous','Current reading','Sold','Rate','Amount'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{visibleMappings.filter(row=>(!hideRecorded||!row.recorded||(draft.readings[row.nozzle]?.current??'')!=='')&&(!filter||`${row.machine} ${row.nozzle} ${row.fuel} ${row.tank}`.toLowerCase().includes(filter.toLowerCase()))).map(row=>{
         const entry=draft.readings[row.nozzle];const previous=entry?.previous??row.previous;const litres=entry?.current!==undefined&&entry.current!==''?Number(entry.current)-previous:null;
         return <tr key={row.nozzle}><td data-label="Machine / Nozzle"><p className="font-semibold">Machine {row.machine??'—'} · {row.nozzle}</p><p className="text-xs text-ink-500">{row.recorded?'Already recorded this shift':'Awaiting reading'}</p></td><td data-label="Fuel / Tank">{row.fuel}<br/>{row.tank}</td><td data-label="Previous">{previous.toFixed(2)}</td><td data-label="Current reading"><Input label={`${row.nozzle} current reading`} type="number" min={previous} step="0.01" value={entry?.current??''} onChange={event=>changeReading(row.nozzle,event.target.value,row.previous)}/></td><td data-label="Sold">{litres===null?'—':`${litres.toFixed(2)} L`}</td><td data-label="Rate">{row.rate===null?'Not set':`₹${row.rate.toFixed(2)}`}</td><td data-label="Amount">{litres===null||row.rate===null?'—':`₹${(litres*row.rate).toFixed(2)}`}</td></tr>;
       })}</tbody></table>{data&&!data.rows.length&&<p className="p-4 text-sm">No active nozzles in Tank Master.</p>}</div>}

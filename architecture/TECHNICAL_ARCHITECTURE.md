@@ -170,7 +170,7 @@ There is no graceful shutdown/drain handler in the production entry point.
 
 ### 4.2 Migration and data backfills
 
-`runMigrations()` creates missing tables/columns/indexes and backfills missing product SKU codes, historical sale unit rates, payment-linked contractor debit rows, one-time nozzle price snapshots and contractor gross/discount snapshots. A separate query recalculates eligible historical dip litres using stored tank dimensions and `dip / 10`.
+`runMigrations()` creates missing tables/columns/indexes and backfills missing product SKU codes, historical sale unit rates, payment-linked contractor debit rows, one-time nozzle price snapshots and contractor gross/discount snapshots. A separate query recalculates eligible historical dip litres using stored tank dimensions and legacy dip values in millimetres converted with `dip / 10`.
 
 The migration uses additive/idempotent statements, but includes data changes on repeated execution. There is no migration-version table, ordered migration history, down migration, or application schema-version gate. The dip recalculation runs after the primary DDL batch rather than inside an explicit transaction covering the entire migration runner.
 
@@ -531,16 +531,15 @@ Single-reading entry delegates to this engine with a generated UUID. Browser bat
 
 ### 9.9 Dip formula
 
-For radius `r` and length `L` in centimetres, and input `d_mm` in millimetres:
+For radius `r`, length `L`, and liquid depth `d` in centimetres (horizontal cylindrical tank):
 
 ```text
-d = min(d_mm / 10, 2*r)
 s = r - d
 volume_cm3 = L * (r*r*acos(s/r) - s*sqrt(2*r*d - d*d))
 litres = round(volume_cm3 / 1000, 2)
 ```
 
-The service clamps inverse-cosine and square-root arguments for stability. Positive radius/length are required. Correction recalculates litres using stored tank dimensions.
+The client shows a live estimate from the entered centimetre depth. It sends the equivalent millimetre value to the API, preserving the existing dip-record storage unit; the service uses the same shared formula for persistence and corrections. Depth must be between zero and the tank diameter. Positive radius/length are required.
 
 ## 10. Reports and shift reconciliation
 
@@ -1294,7 +1293,7 @@ Compatibility single reading, `POST /api/iocl/nozzle-reading`:
 
 ### B.10 Dip, expense and corrections
 
-`POST /api/iocl/dip` (dip in millimetres):
+`POST /api/iocl/dip` (API dip in millimetres; the UI accepts centimetres and converts before submitting):
 
 ```json
 {"shift_date":"2026-11-29","tank":"Tank 1","fuel":"MS","dip":100}

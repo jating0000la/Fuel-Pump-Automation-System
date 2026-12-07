@@ -1,0 +1,95 @@
+{
+  "checkedAt": "2026-12-01T16:48:20.369Z",
+  "target": {
+    "database": "pump_system",
+    "host": "127.0.0.1",
+    "port": 5432,
+    "scope": "Configured application database"
+  },
+  "backup": "D:/PUMP_SYSTEM_CLOUD/.local/backups/configured-before-tank-master-20261201.dump",
+  "operation": "Added a compatible mapping view and nozzle uniqueness index; reconciled catalogs; no full migration or seed replayed in public schema",
+  "allNonCatalogTablesUnchanged": true,
+  "preservedTables": {
+    "app_users": {
+      "rows": 3,
+      "sha256": "bac2ccf06af8ac8a6e81b8b3b3df26ca99d8ea47664134f68d0ace6bdf96b6db"
+    },
+    "contractor_driver_credit": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "contractor_ledger": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "contractor_master": {
+      "rows": 1,
+      "sha256": "d3fd5c68267406690edf4c0fcb532d379f01f6527b9860a9b8fe1ec1478dbed0"
+    },
+    "contractor_payments": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "contractor_vehicles": {
+      "rows": 1,
+      "sha256": "89723b024c5afdd9dfd006e3ca2612de62761f13e1889af45f68f5b7df147779"
+    },
+    "correction_history": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "dip_records": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "expenses": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "fuel_in": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "fuel_rates": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "fuel_testing": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "master_nozzles": {
+      "rows": 32,
+      "sha256": "62c6fb1c18d5dfa9adfb3d6145cd97c94ac307c1a2aac3ea0049ceaf3e954b2f"
+    },
+    "master_tanks": {
+      "rows": 8,
+      "sha256": "027d8b8c666f27c1f2656ba9f3b04c7a63053501baaa80e7610a426e92d1fc77"
+    },
+    "nozzle_reading_batches": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "nozzle_readings": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "payments": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "products": {
+      "rows": 6,
+      "sha256": "38bc26f659b818061d70112e6b12a784105ebc146fa355abb07a0a8a42930931"
+    },
+    "sales_entries": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "shift_closures": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  },
+  "fuelCatalogChanges": []
+}

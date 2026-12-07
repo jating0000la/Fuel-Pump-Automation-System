@@ -14,8 +14,8 @@ export async function getTankMaster(req: Request, res: Response): Promise<void> 
 
 export async function addTankNozzle(req: Request, res: Response): Promise<void> {
   try {
-    const tank = await tankMasterService.addTankNozzle(req.body);
-    sendSuccess(res, { tank }, 201);
+    const tanks = await tankMasterService.addTankNozzle(req.body);
+    sendSuccess(res, { tanks }, 201);
   } catch (error) {
     sendError(res, (error as Error).message);
   }

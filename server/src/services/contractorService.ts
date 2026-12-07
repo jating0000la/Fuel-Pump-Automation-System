@@ -210,10 +210,10 @@ export async function recordLedgerEntry(input: {
     throw new Error('Entry type must be credit or debit');
   }
   if (input.entryType === 'credit') {
-    if (!input.vehicleNumber?.trim() || !input.driverName?.trim() || !input.driverContact?.trim()) {
-      throw new Error('Vehicle number, driver name, and driver phone are required for credit entries');
+    if (!input.vehicleNumber?.trim()) {
+      throw new Error('Vehicle number is required for credit entries');
     }
-    if (!/^[0-9+()\-\s]{7,20}$/.test(input.driverContact.trim())) {
+    if (input.driverContact?.trim() && !/^[0-9+()\-\s]{7,20}$/.test(input.driverContact.trim())) {
       throw new Error('Enter a valid driver phone number');
     }
   }
@@ -261,8 +261,8 @@ export async function recordLedgerEntry(input: {
       shift_name: shift.shiftName,
       entry_type: input.entryType,
       vehicle_number: input.entryType === 'credit' ? input.vehicleNumber!.trim().toUpperCase() : null,
-      driver_name: input.entryType === 'credit' ? input.driverName!.trim() : null,
-      driver_contact: input.entryType === 'credit' ? input.driverContact!.trim() : null,
+      driver_name: input.entryType === 'credit' ? (input.driverName?.trim() || null) : null,
+      driver_contact: input.entryType === 'credit' ? (input.driverContact?.trim() || null) : null,
       category: input.category,
       item_name: itemName,
       quantity,

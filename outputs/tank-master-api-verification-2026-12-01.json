@@ -1,0 +1,26 @@
+{
+  "checkedAt": "2026-12-01T16:48:58.365Z",
+  "readOnly": true,
+  "api": "http://127.0.0.1:3001/api",
+  "tanks": 8,
+  "nozzles": 32,
+  "fuels": [
+    "Diesel",
+    "Petrol",
+    "Petrol 100",
+    "Petrol 95",
+    "XG"
+  ],
+  "machines": 14,
+  "statuses": {
+    "/master/tanks": 200,
+    "/master/fuels": 200,
+    "/master/machines": 200,
+    "/payments/machines": 200,
+    "/iocl": 200,
+    "/iocl/nozzle-batch/context?date=2026-12-01&shift=Night": 200,
+    "/work/today": 200,
+    "/reports/operations?from=2026-12-01&to=2026-12-01": 200
+  },
+  "passed": true
+}

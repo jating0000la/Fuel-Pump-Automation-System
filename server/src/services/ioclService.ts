@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { getNozzleBatchContext, saveNozzleBatch } from './nozzleBatchService';
 import { pool } from '../config';
+import { calculateDipLiters } from '../../../shared/utils/dip';
 import { recordAudit, type AuditContext } from '../utils/audit';
 import * as ioclModel from '../models/ioclModel';
 import type { IoclResponse, FuelInInput, NozzleReadingInput, DipInput, FuelTestingInput } from '@pump/shared';
 import { getCurrentShiftContext } from '../utils/date';
+
+export { calculateDipLiters };
 
 function validateShiftDate(value: string): string {
   if (
@@ -43,6 +46,7 @@ export async function addFuelIn(input: FuelInInput): Promise<void> {
   if (!tank) {
     throw new Error(`Tank not found: ${input.tank}`);
   }
+  if (input.fuel !== tank.fuel) throw new Error('Fuel does not match this tank in Tank Master');
 
   if (input.purpose === 'Testing') {
     const nozzle = await ioclModel.getTankByNozzle(input.nozzle ?? '');
@@ -84,6 +88,9 @@ export async function recordNozzleReading(input: NozzleReadingInput, user: {id:n
   const context=await getNozzleBatchContext(date,shift);
   const row=context.rows.find(row=>row.nozzle===input.nozzle);
   if(!row)throw new Error(`No active Tank Master mapping for ${input.nozzle}`);
+  if ((input.tank && input.tank !== row.tank) || (input.fuel && input.fuel !== row.fuel)) {
+    throw new Error('Tank and fuel must match the selected nozzle in Tank Master');
+  }
   await saveNozzleBatch({requestId:randomUUID(),date,shift,entries:[{nozzle:input.nozzle,current:input.current_reading,expectedPrevious:row.previous}]},user);
 }
 
@@ -96,40 +103,19 @@ export async function recordDip(input: DipInput): Promise<number> {
   if (!tank) {
     throw new Error(`Tank not found: ${input.tank}`);
   }
+  if (input.fuel && input.fuel !== tank.fuel) throw new Error('Fuel does not match this tank in Tank Master');
   if (tank.radius <= 0 || tank.length <= 0) {
     throw new Error(`Tank dimensions are required to calculate dip stock for ${input.tank}.`);
   }
 
-  const liters = calculateDipLiters(tank.radius, tank.length, input.dip / 10);
+  const dipCm = input.dip / 10;
+  if (dipCm > 2 * tank.radius) {
+    throw new Error('Dip value cannot exceed the tank diameter.');
+  }
+  const liters = calculateDipLiters(tank.radius, tank.length, dipCm);
   const shiftDate = validateShiftDate(input.shift_date);
   await ioclModel.insertDipRecord({ ...input, fuel: tank.fuel, shift_date: shiftDate, shift_name: getEntryShiftName(shiftDate) }, liters);
   return liters;
-}
-
-/**
- * Trigonometric formula for horizontal cylindrical tank volume:
- * V = L × [r² × arccos((r−d)/r) − (r−d) × √(2rd − d²)] / 1000
- *
- * where r = radius (cm), d = dip (cm), L = length (cm).
- * Result is in litres.
- */
-export function calculateDipLiters(radius: number, length: number, dip: number): number {
-  const r = radius;
-  const d = Math.min(dip, 2 * r); // dip can't exceed diameter
-  const segment = (r - d);
-
-  // arccos((r−d)/r)
-  const acosArg = Math.max(-1, Math.min(1, segment / r));
-  const arccosVal = Math.acos(acosArg);
-
-  // √(2rd − d²)
-  const sqrtTerm = Math.sqrt(Math.max(0, 2 * r * d - d * d));
-
-  // Volume in cm³ → convert to litres (1000 cm³ = 1 litre)
-  const volumeCm3 = length * (r * r * arccosVal - segment * sqrtTerm);
-  const liters = volumeCm3 / 1000;
-
-  return Math.round(liters * 100) / 100; // round to 2 decimals
 }
 
 /**

@@ -293,10 +293,9 @@ export interface TankNozzleInput {
   diameter: number;
   length: number;
   radius: number;
-  nozzle: string;
   fuel: string;
-  machine_no: string;
   opening_stock: number;
+  nozzles: { nozzle: string; machine_no: string }[];
 }
 
 export interface FuelInRecord {

@@ -2,7 +2,7 @@ import { pool } from '../config';
 import type { MasterTank, FuelInRecord, FuelInInput, NozzleReading, DipRecord, DipInput, FuelTestingRecord, FuelTestingInput } from '@pump/shared';
 
 export async function getMasterTanks(): Promise<MasterTank[]> {
-  const result = await pool.query<MasterTank>('SELECT * FROM master_tanks WHERE active = TRUE ORDER BY tank, nozzle');
+  const result = await pool.query<MasterTank>('SELECT * FROM tank_nozzle_master WHERE active = TRUE ORDER BY tank, nozzle');
   return result.rows.map((row) => ({
     ...row,
     capacity: Number(row.capacity),
@@ -14,13 +14,13 @@ export async function getMasterTanks(): Promise<MasterTank[]> {
 }
 
 export async function getTankByNozzle(nozzle: string): Promise<MasterTank | null> {
-  const result = await pool.query<MasterTank>('SELECT * FROM master_tanks WHERE nozzle = $1 AND active = TRUE', [nozzle]);
+  const result = await pool.query<MasterTank>('SELECT * FROM tank_nozzle_master WHERE nozzle = $1 AND active = TRUE', [nozzle]);
   return result.rows[0] ?? null;
 }
 
 export async function getTankByName(tankName: string): Promise<MasterTank | null> {
   const result = await pool.query<MasterTank>(
-    'SELECT * FROM master_tanks WHERE tank = $1 AND active = TRUE ORDER BY id LIMIT 1',
+    'SELECT * FROM tank_nozzle_master WHERE tank = $1 AND active = TRUE ORDER BY id LIMIT 1',
     [tankName],
   );
   return result.rows[0] ?? null;

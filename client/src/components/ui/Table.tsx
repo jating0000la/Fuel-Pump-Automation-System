@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import Button from './Button';
-import { downloadCsv, filterHistory } from '../../services/history';
+import { downloadCsv, filterHistory, historyFilterOptions, changeHistoryFilter } from '../../services/history';
 import { paymentModeLabel } from '../../services/labels';
 
 interface Column<T> { key: string; header: string; render?: (row: T) => ReactNode; exportValue?: (row: T) => unknown; }
@@ -11,7 +11,7 @@ interface TableProps<T> {
   history?: boolean;
   exportName?: string;
 }
-const filterLabels: Record<string,string> = {fuel:'Fuel',fuel_name:'Fuel',machine:'Machine',contractor_name:'Contractor',category:'Category',payment_mode:'Payment mode',mode:'Payment mode',entry_type:'Entry type'};
+const filterLabels: Record<string,string> = {fuel:'Fuel',fuel_name:'Fuel',tank:'Tank',machine:'Machine',machine_no:'Machine',nozzle:'Nozzle',contractor_name:'Contractor',category:'Category',payment_mode:'Payment mode',mode:'Payment mode',entry_type:'Entry type'};
 export default function Table<T extends object>({ columns, data, emptyMessage='No data available', history=true, exportName='records' }: TableProps<T>) {
   const id=useId();
   const [search,setSearch]=useState(''); const [from,setFrom]=useState(''); const [to,setTo]=useState('');
@@ -39,8 +39,8 @@ export default function Table<T extends object>({ columns, data, emptyMessage='N
         <div><label className="label" htmlFor={`${id}-to`}>To date</label><input id={`${id}-to`} className="input" type="date" value={to} min={from || undefined} onChange={e=>{setTo(e.target.value);setPage(1);}} /></div></>}
         <Button variant="secondary" onClick={exportRows} disabled={!filtered.length}>Export CSV ({filtered.length})</Button>
       </div>
-      {!!filterKeys.length && <div className="flex flex-wrap gap-3">{filterKeys.map(key=><div key={key} className="min-w-[140px] flex-1"><label className="label" htmlFor={`${id}-${key}`}>{filterLabels[key]}</label><select id={`${id}-${key}`} className="input" value={filters[key] ?? ''} onChange={e=>{setFilters({...filters,[key]:e.target.value});setPage(1);}}>
-        <option value="">All · {filterLabels[key]}</option>{[...new Set(rows.map(row=>String(row[key] ?? '')).filter(Boolean))].sort().map(value=><option key={value} value={value}>{key.includes('mode') ? paymentModeLabel(value) : value}</option>)}
+      {!!filterKeys.length && <div className="flex flex-wrap gap-3">{filterKeys.map(key=><div key={key} className="min-w-[140px] flex-1"><label className="label" htmlFor={`${id}-${key}`}>{filterLabels[key]}</label><select id={`${id}-${key}`} className="input" value={filters[key] ?? ''} onChange={e=>{setFilters(changeHistoryFilter(filters,key,e.target.value));setPage(1);}}>
+        <option value="">All · {filterLabels[key]}</option>{historyFilterOptions(data,key,filters).map(value=><option key={value} value={value}>{key.includes('mode') ? paymentModeLabel(value) : value}</option>)}
       </select></div>)}</div>}
       {(search || from || to || Object.values(filters).some(Boolean)) && <Button variant="ghost" onClick={()=>{setSearch('');setFrom('');setTo('');setFilters({});setPage(1);}}>Clear filters</Button>}
       {from && to && from>to && <p className="text-sm text-red-700" role="alert">From date must be before To date.</p>}

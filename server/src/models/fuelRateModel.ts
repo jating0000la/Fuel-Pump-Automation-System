@@ -1,5 +1,6 @@
 import { pool } from '../config';
 import type { FuelRateRecord } from '@pump/shared';
+export { getActiveFuelNames } from './tankMasterModel';
 
 export async function insertFuelRates(date: string, entries: { fuelName: string; rate: number }[]): Promise<number> {
   const client = await pool.connect();
@@ -24,13 +25,6 @@ export async function getRecentRates(): Promise<FuelRateRecord[]> {
     'SELECT * FROM fuel_rates ORDER BY date DESC, created_at DESC, id DESC',
   );
   return result.rows;
-}
-
-export async function getActiveFuelNames(): Promise<string[]> {
-  const result = await pool.query<{ name: string }>(
-    'SELECT DISTINCT fuel AS name FROM master_tanks WHERE active = TRUE ORDER BY name',
-  );
-  return result.rows.map((row) => row.name);
 }
 
 export async function getRateForFuelOnDate(fuelName: string, date: string): Promise<FuelRateRecord | null> {

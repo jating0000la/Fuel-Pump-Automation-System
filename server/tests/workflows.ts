@@ -1,5 +1,7 @@
 import workRoutes from '../src/routes/workRoutes';
 import { verifyPriceHistory } from './priceHistory';
+import { verifyTankMaster, prepareNormalizedTankSchema } from './tankMaster';
+import { addTankNozzle, setTankActive } from '../src/services/tankMasterService';
 import { draftKey, parseDraft } from '../../client/src/services/drafts';
 import auditRoutes from '../src/routes/auditRoutes';
 import reportRoutes from '../src/routes/reportRoutes';
@@ -20,9 +22,13 @@ import ioclRoutes from '../src/routes/ioclRoutes';
 import masterRoutes from '../src/routes/masterRoutes';
 import { getCurrentShiftContext } from '../src/utils/date';
 import { getOperationsReport } from '../src/services/reportService';
+import { calculateDipLiters } from '../../shared/utils/dip';
 
 // Each run owns a fresh schema; existing pump data is never touched.
 async function main() {
+  assert.equal(calculateDipLiters(100,300,100),4712.39);
+  assert.equal(calculateDipLiters(100,300,200),9424.78);
+  assert.throws(() => calculateDipLiters(100,300,200.1));
   const schema = `workflow_test_${randomUUID().replaceAll('-', '')}`;
   assert.match(schema, /^workflow_test_[a-f0-9]{32}$/);
   const admin = new Pool({ ...pool.options, max: 1 });
@@ -30,11 +36,16 @@ async function main() {
   try {
     await admin.query(`CREATE SCHEMA "${schema}"`);
     pool.options.options = `-c search_path=${schema}`;
+    if (process.env.TANK_SCHEMA_LAYOUT === 'normalized') await prepareNormalizedTankSchema();
     await runMigrations();
     const shift = getCurrentShiftContext();
     await pool.query("INSERT INTO app_users(username,name,password_hash,role) VALUES ('test','Test Admin','unused','admin')");
-    await pool.query(`INSERT INTO master_tanks(tank,capacity,diameter,length,radius,nozzle,fuel,machine_no,opening_stock,active)
-      VALUES ('Tank A',10000,200,300,100,'N1','MS','1',1000,TRUE),('Tank B',10000,200,300,100,'N2','HSD','2',1000,TRUE),('Archived',10000,200,300,100,'N3','OLD','3',1000,FALSE)`);
+    for (const [tank,nozzle,fuel,machine] of [['Tank A','N1','MS','1'],['Tank B','N2','HSD','2'],['Archived','N3','OLD','3']]) {
+      await addTankNozzle({tank,capacity:10000,diameter:200,length:300,radius:100,fuel,opening_stock:1000,nozzles:[{nozzle,machine_no:machine}]});
+    }
+    await setTankActive('Archived',false);
+    await pool.query(`INSERT INTO fuel_master(name,display_order,active)
+      VALUES ('MS',0,TRUE),('HSD',1,TRUE),('OLD',2,FALSE) ON CONFLICT(name) DO UPDATE SET active=EXCLUDED.active`);
     const app = express(); app.use(express.json());
     for (const [path, router] of Object.entries({contractors:contractorRoutes, products:productRoutes, expenses:expenseRoutes, payments:paymentRoutes, 'fuel-rates':fuelRateRoutes, iocl:ioclRoutes, master:masterRoutes, audit:auditRoutes, reports:reportRoutes, work:workRoutes})) app.use(`/api/${path}`,router);
     listener = app.listen(0,'127.0.0.1');
@@ -50,6 +61,18 @@ async function main() {
     }
     assert.deepEqual((await request('/master/fuels')).fuels,['HSD','MS']);
     assert.deepEqual((await request('/payments/machines')).machines,['Machine 1','Machine 2']);
+    const addedTank=await request('/master/tanks',{
+      tank:'Tank C',capacity:10000,diameter:200,length:300,radius:100,fuel:'MS',opening_stock:1000,
+      nozzles:[{nozzle:'N4',machine_no:'3'},{nozzle:'N5',machine_no:'4'}],
+    },'POST',201);
+    assert.deepEqual(addedTank.tanks.map((row:any)=>[row.nozzle,row.machine_no]),[['N4','3'],['N5','4']]);
+    const tankRows=await request('/master/tanks');
+    assert.equal(tankRows.tanks.filter((row:any)=>row.tank==='Tank C').length,2);
+    await request('/master/tanks',{
+      tank:'Tank D',capacity:10000,diameter:200,length:300,radius:100,fuel:'MS',opening_stock:1000,
+      nozzles:[{nozzle:'N6',machine_no:'5'},{nozzle:'N1',machine_no:'6'}],
+    },'POST',400);
+    assert.equal((await request('/master/tanks')).tanks.some((row:any)=>row.tank==='Tank D'),false);
     await request('/fuel-rates',{entries:[{fuelName:'MS',rate:100,date:shift.shiftDate}]});
     const rates=await request('/fuel-rates'); assert.equal(rates.currentRates.MS.rate,100); assert.match(rates.currentRates.MS.date,/^\d{4}-\d{2}-\d{2}$/); assert.equal(typeof rates.rates[0].rate,'number');
     await request('/fuel-rates',{entries:[{fuelName:'HSD',rate:90},{fuelName:'OLD',rate:90}]},'POST',400);
@@ -58,9 +81,9 @@ async function main() {
     await request('/contractors/vehicles',{contractorId:contractor.id,vehicleNumber:'mh-12-ab-1234',driverName:'Driver',driverContact:'9876543210'});
     await request('/contractors/vehicles',{contractorId:contractor.id,vehicleNumber:'invalid',driverName:'Driver'},'POST',400);
     let contractors=await request('/contractors'); assert.equal(contractors.contractors[0].fuel_discounts.MS,2); assert.equal(contractors.vehicles[0].vehicle_number,'MH12AB1234');
-    await request('/contractors/ledger',{contractorId:contractor.id,entryType:'credit',category:'fuel',fuelName:'MS',vehicleNumber:'MH12AB1234',driverName:'Driver',driverContact:'9876543210',quantity:20,amount:1},'POST',201);
+    await request('/contractors/ledger',{contractorId:contractor.id,entryType:'credit',category:'fuel',fuelName:'MS',vehicleNumber:'MH12AB1234',quantity:20,amount:1},'POST',201);
     await request('/contractors/payments',{contractorId:contractor.id,amount:500,paymentMode:'upi',reference:'Received'});
-    let ledger=await request('/contractors/ledger'); assert.equal(ledger.summaries[0].balance,1460); assert.equal(ledger.entries.find((r:any)=>r.entry_type==='credit').discount_amount,40); assert.equal(ledger.entries[0].balance,1460);
+    let ledger=await request('/contractors/ledger'); assert.equal(ledger.summaries[0].balance,1460); assert.equal(ledger.entries.find((r:any)=>r.entry_type==='credit').discount_amount,40); assert.equal(ledger.entries.find((r:any)=>r.entry_type==='credit').driver_name,null); assert.equal(ledger.entries.find((r:any)=>r.entry_type==='credit').driver_contact,null); assert.equal(ledger.entries[0].balance,1460);
     contractors=await request('/contractors'); assert.equal(contractors.payments.length,1); assert.equal(typeof contractors.payments[0].amount,'number');
     const credit=ledger.entries.find((r:any)=>r.entry_type==='credit');
     await request(`/contractors/ledger/${credit.id}`,{quantity:10,reference:'Corrected',description:''},'PATCH');
@@ -98,7 +121,8 @@ async function main() {
     await request('/payments',{entries:[{machine:'Machine 1',mode:'cash',amount:100,entered_by:'Sales Person',fuel_amounts:{HSD:100}}]},'POST',400);
     console.log('PASS persisted expense history beyond 200 rows, expense corrections, salesperson and mapped collection breakdown');
 
-    await request('/iocl/fuel-in',{shift_date:shift.shiftDate,tank:'Tank A',fuel:'HSD',qty:100,purpose:'Purchase',invoice_no:'INV-1'},'POST',201);
+    await request('/iocl/fuel-in',{shift_date:shift.shiftDate,tank:'Tank A',fuel:'HSD',qty:100,purpose:'Purchase',invoice_no:'INV-1'},'POST',400);
+    await request('/iocl/fuel-in',{shift_date:shift.shiftDate,tank:'Tank A',fuel:'MS',qty:100,purpose:'Purchase',invoice_no:'INV-1'},'POST',201);
     await request('/iocl/fuel-in',{shift_date:shift.shiftDate,tank:'Tank A',fuel:'MS',nozzle:'N1',qty:5,purpose:'Testing'},'POST',201);
     await request('/iocl/fuel-in',{shift_date:shift.shiftDate,tank:'Tank A',fuel:'MS',nozzle:'N2',qty:5,purpose:'Testing'},'POST',400);
     let inventory=await request('/iocl'); assert.equal(inventory.fuelIn.length,1); assert.equal(inventory.fuelTesting.length,1); assert.equal(inventory.fuelIn[0].fuel,'MS'); assert.equal(typeof inventory.fuelIn[0].qty,'number');
@@ -112,8 +136,12 @@ async function main() {
     assert.equal((await request('/iocl')).nozzleReadings.find((r:any)=>r.id===first.id).current_reading,110);
     await request(`/iocl/testing/${inventory.fuelTesting[0].id}`,{qty:6},'PATCH');
     await request('/iocl/dip',{shift_date:shift.shiftDate,tank:'Tank A',fuel:'MS',dip:100},'POST',201);
-    inventory=await request('/iocl'); const dip=inventory.dipRecords[0];
-    await request(`/iocl/dip/${dip.id}`,{dip:200},'PATCH'); assert((await request('/iocl')).dipRecords[0].liters > dip.liters);
+    const highDip=await request('/iocl/dip',{shift_date:shift.shiftDate,tank:'Tank A',fuel:'MS',dip:1440},'POST',201);
+    assert.equal(highDip.liters,calculateDipLiters(100,300,144));
+    await request('/iocl/dip',{shift_date:shift.shiftDate,tank:'Tank A',fuel:'MS',dip:2001},'POST',400);
+    inventory=await request('/iocl'); const dip=inventory.dipRecords.find((row:any)=>row.dip===100);
+    await request(`/iocl/dip/${dip.id}`,{dip:200},'PATCH');
+    assert((await request('/iocl')).dipRecords.find((row:any)=>row.id===dip.id).liters > dip.liters);
     const report=await getOperationsReport(shift.shiftDate,shift.shiftDate);
     const stock=report.tankStocks.find(r=>r.tank==='Tank A')!;
     assert.equal(stock.received,100); assert.equal(stock.testing,6); assert.equal(stock.closing_stock,964); assert.equal(report.creditSales.outstanding,380);
@@ -168,8 +196,8 @@ async function main() {
     assert.equal(unpriced.unpricedLiters,5);
     await request('/reports/reconciliation/close',{...closeBody,notes:'Missing fuel rate',fingerprint:unpriced.fingerprint},'POST',400);
     console.log('PASS audited removals, required removal reasons, and missing-rate close protection');
-    await pool.query(`INSERT INTO master_tanks(tank,capacity,diameter,length,radius,nozzle,fuel,machine_no,opening_stock,active)
-      VALUES('Batch Tank',10000,200,300,100,'B1','MS','9',1000,TRUE),('Batch Tank',10000,200,300,100,'B2','MS','9',1000,TRUE)`);
+    await addTankNozzle({tank:'Batch Tank',capacity:10000,diameter:200,length:300,radius:100,fuel:'MS',opening_stock:1000,
+      nozzles:[{nozzle:'B1',machine_no:'9'},{nozzle:'B2',machine_no:'9'}]});
     const context=await request(`/iocl/nozzle-batch/context?date=${shift.shiftDate}&shift=${shift.shiftName}`);
     assert.equal(context.rows.find((row:any)=>row.nozzle==='B1').previous,0);assert.equal(context.rows.find((row:any)=>row.nozzle==='B1').rate,100);
     const batch={requestId:randomUUID(),date:shift.shiftDate,shift:shift.shiftName,entries:[{nozzle:'B1',current:10,expectedPrevious:0},{nozzle:'B2',current:20,expectedPrevious:0}]};
@@ -202,6 +230,7 @@ async function main() {
     assert.equal(parseDraft(JSON.stringify({...draft,page:'//example.com'}),key,1),null);
     console.log('PASS draft user/shift isolation and damaged draft handling');
     await verifyPriceHistory(request,shift);
+    await verifyTankMaster(request,shift);
     console.log('All workflow regression checks passed.');
   } finally {
     if (listener) await new Promise<void>((resolve,reject) => listener!.close(error => error ? reject(error) : resolve()));

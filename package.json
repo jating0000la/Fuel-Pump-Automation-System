@@ -19,7 +19,8 @@
     "db:migrate": "npm run migrate --workspace server",
     "db:seed": "npm run seed --workspace server",
     "test": "npm run test --workspace server",
-    "audit:prices": "npm run audit:prices --workspace server"
+    "audit:prices": "npm run audit:prices --workspace server",
+    "audit:tanks": "npm run audit:tanks --workspace server"
   },
   "engines": {
     "node": ">=18.0.0"

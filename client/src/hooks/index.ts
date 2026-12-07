@@ -268,6 +268,7 @@ export function useCreateTankNozzle() {
       qc.invalidateQueries({ queryKey: ['fuel-rates'] });
       qc.invalidateQueries({ queryKey: ['contractors'] });
       qc.invalidateQueries({ queryKey: ['machines'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
     },
   });
 }
@@ -283,6 +284,7 @@ export function useSetTankActive() {
       qc.invalidateQueries({ queryKey: ['master-fuels'] });
       qc.invalidateQueries({ queryKey: ['fuel-rates'] });
       qc.invalidateQueries({ queryKey: ['contractors'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
     },
   });
 }

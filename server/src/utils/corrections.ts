@@ -9,9 +9,9 @@ const mode = z.enum(['cash','upi','fleet_card','bank_card','bank_transfer','othe
 const vehicle = text.transform(v => v.replace(/[\s-]/g, '').toUpperCase()).refine(v => /^(?:[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}|[0-9]{2}BH[0-9]{4}[A-Z]{1,2})$/.test(v), 'Enter a valid vehicle number');
 const definitions = {
   expenses: { table: 'expenses', schema: z.object({ category: text, description: text, amount: positive, payment_mode: mode }) },
-  payments: { table: 'payments', schema: z.object({ amount: positive, payment_mode: mode, entered_by: text, fuel_amounts: z.record(z.number().finite().nonnegative()).optional() }) },
+  payments: { table: 'payments', schema: z.object({ amount: positive, payment_mode: mode, entered_by: text, fuel_amounts: z.record(z.string(), z.number().finite().nonnegative()).optional() }) },
   rates: { table: 'fuel_rates', schema: z.object({ rate: positive }) },
-  contractors: { table: 'contractor_master', schema: z.object({ name: text, contact: text.max(15), address: z.string(), fuel_discounts: z.record(z.number().finite().nonnegative()) }) },
+  contractors: { table: 'contractor_master', schema: z.object({ name: text, contact: text.max(15), address: z.string(), fuel_discounts: z.record(z.string(), z.number().finite().nonnegative()) }) },
   vehicles: { table: 'contractor_vehicles', schema: z.object({ vehicle_number: vehicle, driver_name: text, driver_contact: z.string().max(15) }) },
   'contractor-payments': { table: 'contractor_payments', schema: z.object({ amount: positive, payment_mode: mode, reference: z.string().nullable() }) },
   ledger: { table: 'contractor_ledger', schema: z.object({ amount: positive.optional(), quantity: positive.nullable().optional(), payment_mode: mode.nullable().optional(), reference: z.string().nullable(), description: z.string().nullable() }) },

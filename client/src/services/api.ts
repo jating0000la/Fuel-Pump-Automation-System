@@ -93,10 +93,10 @@ export async function fetchTankMaster(includeInactive = false): Promise<MasterTa
   return res.data.data?.tanks ?? [];
 }
 
-export async function createTankNozzle(body: TankNozzleInput): Promise<MasterTank> {
-  const res = await api.post<ApiResponse<{ tank: MasterTank }>>('/master/tanks', body);
-  if (!res.data.data?.tank) throw new Error(res.data.error || 'Unable to add tank nozzle');
-  return res.data.data.tank;
+export async function createTankNozzle(body: TankNozzleInput): Promise<MasterTank[]> {
+  const res = await api.post<ApiResponse<{ tanks: MasterTank[] }>>('/master/tanks', body);
+  if (!res.data.data?.tanks) throw new Error(res.data.error || 'Unable to add tank nozzles');
+  return res.data.data.tanks;
 }
 
 export async function setTankActive(tank: string, active: boolean): Promise<void> {
@@ -288,7 +288,10 @@ export async function saveProduct(body: Partial<Product>, id?: number): Promise<
   return response.data.data.product;
 }
 export async function correctRecord(path: string, body: Record<string, unknown>): Promise<void> {
-  await api.patch(path, body);
+  const payload = path.startsWith('/iocl/dip/') && typeof body.dip === 'number'
+    ? { ...body, dip: body.dip * 10 }
+    : body;
+  await api.patch(path, payload);
 }
 
 export async function fetchCorrectionHistory(path?:string,page?:string):Promise<import('@pump/shared').CorrectionHistoryEntry[]> {

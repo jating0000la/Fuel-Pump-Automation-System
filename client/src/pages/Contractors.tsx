@@ -138,13 +138,14 @@ export default function Contractors() {
     if (!ledgerForm.contractor_id
       || (ledgerForm.category !== 'fuel' && !ledgerForm.amount)
       || (ledgerForm.category === 'fuel' && ledgerForm.entry_type === 'credit' && (!ledgerForm.fuel_name || !ledgerForm.quantity || discountedFuelRate <= 0))
-      || (ledgerForm.entry_type === 'credit' && (!ledgerForm.vehicle_number.trim() || !ledgerForm.driver_name.trim() || !ledgerForm.driver_contact.trim()))) {
+      || (ledgerForm.entry_type === 'credit' && !ledgerForm.vehicle_number.trim())) {
       notify(ledgerForm.entry_type === 'credit'
-        ? 'Contractor, vehicle number, driver name, phone number, and amount are required'
+        ? 'Contractor, vehicle number, and amount are required'
         : 'Contractor and amount are required', 'error');
       return;
     }
-    if (ledgerForm.entry_type === 'credit' && !/^[0-9+()\-\s]{7,20}$/.test(ledgerForm.driver_contact.trim())) {
+    if (ledgerForm.entry_type === 'credit' && ledgerForm.driver_contact.trim()
+      && !/^[0-9+()\-\s]{7,20}$/.test(ledgerForm.driver_contact.trim())) {
       notify('Enter a valid driver phone number', 'error');
       return;
     }
@@ -155,8 +156,8 @@ export default function Contractors() {
       shiftDate: currentShift?.shiftDate ?? '',
       entryType: ledgerForm.entry_type,
       vehicleNumber: ledgerForm.entry_type === 'credit' ? ledgerForm.vehicle_number.trim().toUpperCase() : undefined,
-      driverName: ledgerForm.entry_type === 'credit' ? ledgerForm.driver_name.trim() : undefined,
-      driverContact: ledgerForm.entry_type === 'credit' ? ledgerForm.driver_contact.trim() : undefined,
+      driverName: ledgerForm.entry_type === 'credit' && ledgerForm.driver_name.trim() ? ledgerForm.driver_name.trim() : undefined,
+      driverContact: ledgerForm.entry_type === 'credit' && ledgerForm.driver_contact.trim() ? ledgerForm.driver_contact.trim() : undefined,
       category: ledgerForm.category,
       itemName: ledgerForm.category === 'fuel' ? ledgerForm.fuel_name : ledgerForm.item_name || undefined,
       quantity: ledgerForm.quantity ? parseFloat(ledgerForm.quantity) : undefined,
@@ -347,14 +348,14 @@ export default function Contractors() {
                 onChange={(event) => setLedgerForm({ ...ledgerForm, vehicle_number: event.target.value })}
               />
               <Input
-                label="Driver Name *"
+                label="Driver Name"
                 autoComplete="name"
                 value={ledgerForm.driver_name}
                 onChange={(event) => setLedgerForm({ ...ledgerForm, driver_name: event.target.value })}
               />
               <Input
-                label="Driver Phone *"
-                type="tel" pattern="[0-9+ ]{7,20}"
+                label="Driver Phone"
+                type="tel"
                 autoComplete="tel"
                 value={ledgerForm.driver_contact}
                 onChange={(event) => setLedgerForm({ ...ledgerForm, driver_contact: event.target.value })}

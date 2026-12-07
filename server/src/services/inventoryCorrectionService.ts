@@ -30,7 +30,9 @@ export async function correctInventory(kind: string, id: number, input: unknown,
     if (kind === 'fuel-in' && Number(data.qty) > tank.capacity) throw new Error('Quantity exceeds tank capacity');
     if (kind === 'dip') {
       if (tank.radius <= 0 || tank.length <= 0) throw new Error('Tank dimensions are required');
-      data.liters = calculateDipLiters(tank.radius,tank.length,Number(data.dip)/10);
+      const dipCm = Number(data.dip) / 10;
+      if (dipCm > 2 * Number(tank.radius)) throw new Error('Dip value cannot exceed the tank diameter.');
+      data.liters = calculateDipLiters(Number(tank.radius),Number(tank.length),dipCm);
     }
     const fields=Object.keys(data);
     await client.query(`UPDATE ${definition.table} SET ${fields.map((field,index) => `${field}=$${index+1}`).join(',')} WHERE id=$${fields.length+1}`,[...Object.values(data),id]);

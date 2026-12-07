@@ -1,5 +1,7 @@
 import { pool } from '../config';
 import { historicalFuelRateSql } from '../models/fuelRateSql';
+import { syncTankCatalogs } from '../models/tankMasterModel';
+import { ensureTankMappingView } from './tankMasterSchema';
 
 const CREATE_TABLES = `
 -- Fuel Master
@@ -191,10 +193,11 @@ CREATE TABLE IF NOT EXISTS dip_records (
   shift_date DATE,
   tank VARCHAR(100),
   fuel VARCHAR(50),
-  dip DECIMAL(5,2),
+  dip NUMERIC(8,2),
   liters DECIMAL(12,2),
   timestamp TIMESTAMP DEFAULT NOW()
 );
+ALTER TABLE dip_records ALTER COLUMN dip TYPE NUMERIC(8,2);
 
 -- Contractor Ledger
 CREATE TABLE IF NOT EXISTS contractor_ledger (
@@ -346,29 +349,18 @@ ON CONFLICT (payment_id) DO NOTHING;
 export async function runMigrations(): Promise<void> {
   const client = await pool.connect();
   try {
+    await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext(current_schema() || ':pump_migrations'))");
     await client.query(CREATE_TABLES);
-    await client.query(`
-      UPDATE dip_records AS dip
-      SET liters = ROUND(((
-        tank.length * (
-          POWER(tank.radius, 2) * ACOS(GREATEST(-1.0, LEAST(1.0,
-            (tank.radius - LEAST(dip.dip / 10.0, 2 * tank.radius)) / tank.radius
-          )))
-          - (tank.radius - LEAST(dip.dip / 10.0, 2 * tank.radius))
-            * SQRT(GREATEST(0.0,
-              2 * tank.radius * LEAST(dip.dip / 10.0, 2 * tank.radius)
-              - POWER(LEAST(dip.dip / 10.0, 2 * tank.radius), 2)
-            ))
-        )
-      ) / 1000.0)::numeric, 2)
-      FROM (
-        SELECT tank, MAX(radius) AS radius, MAX(length) AS length
-        FROM master_tanks
-        GROUP BY tank
-      ) AS tank
-      WHERE dip.tank = tank.tank AND tank.radius > 0 AND tank.length > 0
-    `);
+    await client.query('LOCK TABLE master_tanks IN SHARE ROW EXCLUSIVE MODE');
+    await ensureTankMappingView(client);
+    await syncTankCatalogs(client);
+    // Saved dip liters are historical values. Recalculate only through an audited correction.
+    await client.query('COMMIT');
     console.log('[migrate] All tables ensured');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

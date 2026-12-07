@@ -11,7 +11,7 @@ export async function getNozzleBatchContext(date:string,shift:ShiftName):Promise
   const rows=(await pool.query(`SELECT t.nozzle,t.tank,t.fuel,t.machine_no AS machine,
     COALESCE(previous.current_reading,0) AS previous,rate.rate,
     EXISTS(SELECT 1 FROM nozzle_readings n WHERE n.nozzle=t.nozzle AND n.shift_date=$1 AND COALESCE(n.shift_name,'Day')=$2) AS recorded
-    FROM master_tanks t
+    FROM tank_nozzle_master t
     LEFT JOIN LATERAL(SELECT current_reading FROM nozzle_readings n WHERE n.nozzle=t.nozzle AND
       (n.shift_date<$1 OR (n.shift_date=$1 AND (CASE COALESCE(n.shift_name,'Day') WHEN 'Day' THEN 0 ELSE 1 END)<=(CASE $2 WHEN 'Day' THEN 0 ELSE 1 END)))
       ORDER BY n.shift_date DESC,CASE COALESCE(n.shift_name,'Day') WHEN 'Day' THEN 0 ELSE 1 END DESC,n.timestamp DESC,n.id DESC LIMIT 1) previous ON TRUE
@@ -41,7 +41,7 @@ export async function saveNozzleBatch(input:NozzleBatchInput,user:Pick<AuthUser,
     }
     await client.query('INSERT INTO nozzle_reading_batches(request_id,payload_hash,shift_date,shift_name,entered_by,saved) VALUES($1,$2,$3,$4,$5,$6)',[input.requestId,hash,input.date,input.shift,user.id,input.entries.length]);
     for(const entry of input.entries) {
-      const tank=(await client.query('SELECT * FROM master_tanks WHERE nozzle=$1 AND active=TRUE FOR SHARE',[entry.nozzle])).rows[0];
+      const tank=(await client.query('SELECT * FROM tank_nozzle_master WHERE nozzle=$1 AND active=TRUE FOR SHARE',[entry.nozzle])).rows[0];
       if(!tank)throw new Error(`No active Tank Master mapping for ${entry.nozzle}`);
       const chain=(await client.query(`SELECT * FROM nozzle_readings WHERE nozzle=$1 ORDER BY ${ordering}`,[entry.nozzle])).rows;
       const earlier=chain.filter(row=>row.shift_date<input.date||(row.shift_date===input.date&&(row.shift_name!=='Night'||input.shift==='Night')));

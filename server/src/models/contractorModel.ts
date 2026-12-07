@@ -1,17 +1,11 @@
 import type { PoolClient } from 'pg';
 import { pool } from '../config';
 import type { Contractor, ContractorVehicle, ContractorPayment, ContractorDriverCredit, ContractorLedgerEntry, ContractorLedgerSummary } from '@pump/shared';
+export { getActiveFuelNames } from './tankMasterModel';
 
 export async function getContractorCount(): Promise<number> {
   const result = await pool.query('SELECT COUNT(*)::int as count FROM contractor_master');
   return result.rows[0].count;
-}
-
-export async function getActiveFuelNames(client?: PoolClient): Promise<string[]> {
-  const result = await (client ?? pool).query<{ name: string }>(
-    'SELECT DISTINCT fuel AS name FROM master_tanks WHERE active = TRUE ORDER BY name',
-  );
-  return result.rows.map((row) => row.name);
 }
 
 export async function getContractors(): Promise<Contractor[]> {

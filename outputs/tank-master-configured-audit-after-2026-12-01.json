@@ -1,0 +1,25 @@
+{
+  "checkedAt": "2026-12-01T16:48:20.846Z",
+  "readOnly": true,
+  "database": "pump_system",
+  "host": "127.0.0.1",
+  "port": 5432,
+  "layout": "separate tank and nozzle tables",
+  "summary": {
+    "tanks": 8,
+    "nozzles": 32,
+    "active_nozzles": 32,
+    "active_fuels": 5,
+    "active_machines": 14
+  },
+  "conflictingTanks": [],
+  "invalidMappings": [],
+  "duplicateNozzles": [],
+  "historicalMappingIssues": [],
+  "tanksWithoutNozzles": [],
+  "orphanNozzles": [],
+  "fuelCatalogDrift": [],
+  "missingMachines": [],
+  "needsReview": false,
+  "interpretation": "Entry options come from active master_tanks. Migrations reconcile fuel status and add missing catalog rows without deleting mappings or rewriting saved dip values. Historical mapping issues require review against a backup; this audit never changes data."
+}
